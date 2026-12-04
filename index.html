@@ -137,7 +137,8 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
 .pm button{min-height:36px;min-width:36px;padding:0;justify-content:center}
 .d-neg{color:#b37d00}.d-pos{color:var(--red)}
 .empty{padding:40px 0;color:var(--mute);text-align:center}
-@media(max-width:600px){table.t{font-size:14px}.t td,.t th{padding:6px 4px}.hide-s{display:none}}
+.pm-m{display:none}
+@media(max-width:600px){table.t{font-size:14px}.t td,.t th{padding:6px 4px}.hide-s{display:none}.pm-m{display:flex;justify-content:flex-start;gap:10px;margin-top:8px}.pm-m button{min-height:44px;min-width:56px;font-size:22px}}
 </style>
 <main class="band"><div class="wrap">
   <div class="note" id="sampleNote">Сейчас открыт пример перемещения (выдуманные товары и штрихкоды). Нажмите на штрихкод под названием, чтобы сымитировать скан без сканера.</div>
@@ -231,7 +232,7 @@ function render(){
   let rows=lines.filter(l=>{const s=status(l);return filter==='all'||(filter==='diff'?(s==='short'||s==='over'):s===filter)});
   if(filter==='all'){const o={over:0,short:1,none:2,ok:3};rows=[...rows].sort((a,b)=>o[status(a)]-o[status(b)]||a.id-b.id)}
   $('tb').innerHTML=rows.length?rows.map(l=>{const s=status(l),d=l.fact-l.qty;
-    return `<tr class="s-${s}${l.id===flashId?' flash':''}" id="r${l.id}"><td><div>${esc(l.name||'(без названия)')}</div>${l.codes.map(c=>`<button type="button" class="code" data-sim="${esc(c)}" title="Сымитировать скан">${esc(c)}</button>`).join(' ')}</td>
+    return `<tr class="s-${s}${l.id===flashId?' flash':''}" id="r${l.id}"><td><div>${esc(l.name||'(без названия)')}</div>${l.codes.map(c=>`<button type="button" class="code" data-sim="${esc(c)}" title="Сымитировать скан">${esc(c)}</button>`).join(' ')}<div class="pm pm-m"><button type="button" data-pm="-1" data-id="${l.id}" aria-label="Минус 1">−</button><button type="button" data-pm="1" data-id="${l.id}" aria-label="Плюс 1">+</button></div></td>
     <td class="hide-s">${esc(l.art)}</td><td class="n">${l.qty}</td><td class="n"><b>${l.fact}</b></td>
     <td class="n ${d<0?'d-neg':d>0?'d-pos':''}">${d>0?'+'+d:d}</td><td><span class="st ${ST[s][1]}">${ST[s][0]}</span></td>
     <td class="n hide-s"><div class="pm"><button type="button" data-pm="-1" data-id="${l.id}" aria-label="Минус 1">−</button><button type="button" data-pm="1" data-id="${l.id}" aria-label="Плюс 1">+</button></div></td></tr>`}).join('')
