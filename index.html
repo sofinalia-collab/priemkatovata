@@ -95,13 +95,24 @@ select,input[type=text],input[type=number]{font:16px Figtree,system-ui,sans-seri
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
 .legend b{font-variant-numeric:tabular-nums}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
-@media(max-width:700px){.sgrid{grid-template-columns:minmax(0,1fr)}.scan{position:static}}
+#camBtn{display:none}
+@media(max-width:700px){.sgrid{grid-template-columns:minmax(0,1fr);gap:6px}.scan{padding-block:10px}.legend{display:none}.big{font-size:24px}.bar{margin:6px 0 0;height:8px}#scan{min-height:48px;font-size:18px}.msg{margin-top:6px;min-height:24px;font-size:14px}}
+.cam{position:fixed;inset:0;z-index:30;background:#000;display:none;flex-direction:column}
+.cam.on{display:flex}
+.camv{position:relative;flex:1;min-height:0;overflow:hidden}
+.camv video,#camh{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#camh video{object-fit:cover}
+.frame{position:absolute;left:10%;right:10%;top:38%;height:24%;border:3px solid #fff;border-radius:12px;box-shadow:0 0 0 2000px rgb(0 0 0/.35);pointer-events:none;transition:border-color .15s}
+.frame.hit{border-color:var(--green)}
+.cambar{background:var(--bg);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));display:grid;gap:8px}
+.cambar .row{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
 </style>
 <section class="band scan"><div class="wrap sgrid">
   <div>
     <div class="sin">
       <input type="text" id="scan" inputmode="numeric" autocomplete="off" placeholder="Сканируйте штрихкод" aria-label="Штрихкод">
       <button class="pri" id="scanBtn" type="button">OK</button>
+      <button id="camBtn" type="button" aria-label="Сканировать камерой">Камера</button>
     </div>
     <div><span class="msg" id="msg"></span></div>
   </div>
@@ -174,7 +185,16 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
   <div class="note" id="dNote" style="margin-top:8px"></div>
 </div></div>
 
-<footer class="band note"><div class="wrap">Файл обрабатывается только в вашем браузере и никуда не отправляется. Прогресс сохраняется в этом браузере, пока вы не нажмёте «Начать заново». Камера в этом окне недоступна: используйте сканер в режиме клавиатуры или вводите код и нажимайте Enter.</div></footer>
+<div class="cam" id="cam" role="dialog" aria-modal="true" aria-label="Сканирование камерой">
+  <div class="camv"><video id="camv" playsinline muted></video><div id="camh"></div><div class="frame" id="frame"></div></div>
+  <div class="cambar">
+    <div class="big" id="camRead" style="font-size:24px"></div>
+    <div><span class="msg" id="cammsg">Наведите камеру на штрихкод</span></div>
+    <div class="row"><span class="note">Один товар — одно наведение. Уберите камеру и наведите снова для следующей штуки.</span><button class="pri" id="camClose" type="button">Готово</button></div>
+  </div>
+</div>
+
+<footer class="band note"><div class="wrap">Файл обрабатывается только в вашем браузере и никуда не отправляется. Прогресс сохраняется в этом браузере, пока вы не нажмёте «Начать заново». Сканировать можно сканером (режим клавиатуры), камерой телефона или вводом кода с Enter.</div></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
@@ -221,6 +241,7 @@ function render(){
   $('docmeta').textContent=S.doc.name+' · '+lines.length+' строк';
   $('sampleNote').style.display=S.doc.sample?'':'none';
   $('readout').innerHTML=(T.f+T.ex)+' <small>из '+T.q+' шт отсканировано</small>';
+  $('camRead').innerHTML=(T.f+T.ex)+' <small>из '+T.q+' шт</small>';
   const tot=Math.max(T.q,T.f+T.ex)||1;
   let okU=0,overU=0;for(const l of lines){okU+=Math.min(l.fact,l.qty);overU+=Math.max(0,l.fact-l.qty)}
   $('bar').innerHTML=`<i style="width:${okU/tot*100}%;background:var(--green)"></i><i style="width:${(overU+T.ex)/tot*100}%;background:var(--red)"></i>`;
@@ -246,7 +267,7 @@ function render(){
 let actx=null;
 function beep(ok){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1200:220;o.type=ok?'sine':'square';g.gain.value=.08;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+(ok?.08:.35))}catch(e){}if(!ok&&navigator.vibrate)try{navigator.vibrate(200)}catch(e){}}
 
-function say(t,k){const m=$('msg');m.textContent=t;m.className='msg '+k}
+function say(t,k){for(const id of ['msg','cammsg']){const m=$(id);if(m){m.textContent=t;m.className='msg '+k}}}
 
 function scan(raw){
   const code=String(raw||'').trim();if(!code)return;
@@ -367,6 +388,54 @@ function template(){
   const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Перемещение');
   saver.save({filename:'Shablon_peremeshcheniya.xlsx',data:new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})])}).catch(()=>{});
 }
+
+/* ---- camera ---- */
+let camStream=null,camTimer=null,h5=null,lastAcc=0,lastSeen={};
+const camOK=!inClaude&&window.isSecureContext&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('не загрузилась библиотека сканера'));document.head.appendChild(s)})}
+function onCode(raw){
+  const code=String(raw||'').trim(),now=Date.now();if(!code)return;
+  const held=lastSeen[code]&&now-lastSeen[code]<800;lastSeen[code]=now;
+  if(held||now-lastAcc<1200)return;
+  lastAcc=now;scan(code);
+  const f=$('frame');f.classList.add('hit');setTimeout(()=>f.classList.remove('hit'),400);
+}
+async function nativeFormats(){
+  if(!('BarcodeDetector' in window))return null;
+  try{const sup=await BarcodeDetector.getSupportedFormats();const want=['ean_13','ean_8','code_128','upc_a','upc_e','code_39','itf'].filter(f=>sup.includes(f));return want.includes('ean_13')?want:null}catch(e){return null}
+}
+async function openCam(){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
+  $('cam').classList.add('on');lastSeen={};say('Наведите камеру на штрихкод','warn');
+  const v=$('camv');
+  try{
+    const fm=await nativeFormats();
+    if(fm){
+      v.style.display='';$('camh').style.display='none';
+      camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
+      v.srcObject=camStream;await v.play();
+      const det=new BarcodeDetector({formats:fm});
+      const loop=async()=>{if(!camStream)return;try{for(const b of await det.detect(v))onCode(b.rawValue)}catch(e){}camTimer=setTimeout(loop,200)};
+      loop();
+    }else{
+      v.style.display='none';$('camh').style.display='';
+      if(!window.Html5Qrcode)await loadScript('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');
+      h5=new Html5Qrcode('camh');
+      await h5.start({facingMode:'environment'},{fps:10},t=>onCode(t),()=>{});
+    }
+  }catch(e){say('Камера недоступна: '+(e&&e.name==='NotAllowedError'?'нет разрешения. Разрешите камеру в настройках браузера для этого сайта.':(e&&e.message||e)),'bad')}
+}
+function closeCam(){
+  clearTimeout(camTimer);camTimer=null;
+  if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}
+  $('camv').srcObject=null;
+  if(h5){const h=h5;h5=null;h.stop().catch(()=>{}).finally(()=>{try{h.clear()}catch(e){}})}
+  $('cam').classList.remove('on');
+}
+if(camOK)$('camBtn').style.display='inline-flex';
+$('camBtn').addEventListener('click',openCam);
+$('camClose').addEventListener('click',()=>{closeCam();$('scan').focus()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('cam').classList.contains('on'))closeCam()});
 
 /* ---- events ---- */
 $('scan').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scan(e.target.value);e.target.value=''}});
