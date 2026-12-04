@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Приёмка перемещения</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool for a shop consultant, calm and exact
+   IDEA a metro line: the transfer travels from "не начато" to "совпадает", colours are line colours
+   PICTURE the scan bar with a big readout and a thick segmented progress line
+   COLOUR white ground, ink black, green match, amber shortage, red surplus, blue action
+   TYPE Figtree 800 + Figtree
+   LAYOUT laptop: header, scan band, table; phone: same stacked, scan bar sticky */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#e9ecf1);--mute:light-dark(#5d6470,#9aa3b0);--line:light-dark(#dfe2e7,#2a2f38);--panel:light-dark(#f5f6f8,#161a21);--blue:#0a5cff;--green:#00a05a;--amber:#ffb400;--red:#e6261f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:20px max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:800;text-wrap:balance}
+button,.btn{font:600 15px/1 Figtree,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button:hover,.btn:hover{border-color:var(--ink)}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.note{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end;justify-content:space-between}
+.top .meta{color:var(--mute);margin-top:6px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+</style>
+<header class="band"><div class="wrap top">
+  <div>
+    <h1>Приёмка перемещения</h1>
+    <div class="meta" id="docmeta">Загрузите Excel-файл перемещения</div>
+  </div>
+  <div class="acts">
+    <label class="btn pri" for="file" id="fileBtn" style="background:var(--blue);border-color:var(--blue);color:#fff">Загрузить Excel</label>
+    <input type="file" id="file" accept=".xlsx,.xls,.csv">
+    <button id="tplBtn" type="button">Шаблон файла</button>
+    <button id="resetBtn" type="button">Начать заново</button>
+  </div>
+</div></header>
+
+<style>
+.map{display:none;border:1.5px solid var(--blue);border-radius:14px;padding:16px;background:color-mix(in srgb,var(--blue) 6%,var(--bg))}
+.map.on{display:block}
+.map h2{font-size:20px;margin:0 0 4px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
+.mgrid label{display:grid;gap:4px;font-weight:600;font-size:14px}
+select,input[type=text],input[type=number]{font:16px Figtree,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.prev{overflow-x:auto;font-size:13px;margin-top:8px}
+.prev table{border-collapse:collapse}
+.prev td{border:1px solid var(--line);padding:4px 8px;white-space:nowrap}
+.err{color:var(--red);font-weight:600}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="map" id="map">
+    <h2>Какие колонки в файле?</h2>
+    <div class="note">Я угадал колонки по заголовкам. Проверьте и нажмите «Начать приёмку».</div>
+    <div class="mgrid">
+      <label>Штрихкод *<select id="mCode"></select></label>
+      <label>Количество *<select id="mQty"></select></label>
+      <label>Наименование<select id="mName"></select></label>
+      <label>Артикул<select id="mArt"></select></label>
+    </div>
+    <div class="acts"><button class="pri" id="mGo" type="button">Начать приёмку</button><button id="mCancel" type="button">Отмена</button></div>
+    <div id="mErr" class="err"></div>
+    <div class="prev" id="mPrev"></div>
+  </div>
+</div></section>
+
+<style>
+.scan{position:sticky;top:0;z-index:5;background:var(--bg);border-block:1px solid var(--line)}
+.sgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px 32px;align-items:center}
+.sin{display:flex;gap:8px}
+#scan{font-size:20px;min-height:56px;border-width:2px;border-color:var(--ink);letter-spacing:.02em}
+.msg{margin-top:8px;min-height:28px;font-weight:600;border-radius:8px;padding:2px 10px;display:inline-block}
+.msg.ok{background:color-mix(in srgb,var(--green) 16%,var(--bg));color:var(--green)}
+.msg.warn{background:color-mix(in srgb,var(--amber) 26%,var(--bg))}
+.msg.bad{background:color-mix(in srgb,var(--red) 14%,var(--bg));color:var(--red)}
+.big{font-weight:800;font-size:clamp(34px,5vw,56px);line-height:1;letter-spacing:-.02em;white-space:nowrap}
+.big small{font-size:.4em;font-weight:600;color:var(--mute);letter-spacing:0}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin:12px 0 10px}
+.bar i{display:block;height:100%;transition:width .25s}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
+.legend b{font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+@media(max-width:700px){.sgrid{grid-template-columns:minmax(0,1fr)}.scan{position:static}}
+</style>
+<section class="band scan"><div class="wrap sgrid">
+  <div>
+    <div class="sin">
+      <input type="text" id="scan" inputmode="numeric" autocomplete="off" placeholder="Сканируйте штрихкод" aria-label="Штрихкод">
+      <button class="pri" id="scanBtn" type="button">OK</button>
+    </div>
+    <div><span class="msg" id="msg"></span></div>
+  </div>
+  <div>
+    <div class="big" id="readout">0 <small>из 0 шт</small></div>
+    <div class="bar" id="bar"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+</div></section>
+
+<style>
+.tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:38px;border-radius:19px;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tw{overflow-x:auto}
+table.t{width:100%;border-collapse:collapse;font-size:15px}
+.t th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;padding:8px;border-bottom:2px solid var(--ink)}
+.t td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t tr.s-ok td:first-child{box-shadow:inset 5px 0 var(--green)}
+.t tr.s-short td:first-child{box-shadow:inset 5px 0 var(--amber)}
+.t tr.s-over td:first-child{box-shadow:inset 5px 0 var(--red)}
+.t tr.s-none td:first-child{box-shadow:inset 5px 0 var(--line)}
+.t tr.flash{background:color-mix(in srgb,var(--blue) 12%,var(--bg))}
+.code{font-size:13px;color:var(--mute);border:0;background:none;padding:0;min-height:0;text-decoration:underline dotted;cursor:pointer;font-weight:400}
+.st{font-size:13px;font-weight:600;white-space:nowrap;padding:2px 8px;border-radius:6px}
+.st.ok{background:color-mix(in srgb,var(--green) 16%,var(--bg));color:var(--green)}
+.st.short{background:color-mix(in srgb,var(--amber) 28%,var(--bg))}
+.st.over{background:color-mix(in srgb,var(--red) 14%,var(--bg));color:var(--red)}
+.st.none{color:var(--mute)}
+.pm{display:flex;gap:4px;justify-content:flex-end}
+.pm button{min-height:36px;min-width:36px;padding:0;justify-content:center}
+.d-neg{color:#b37d00}.d-pos{color:var(--red)}
+.empty{padding:40px 0;color:var(--mute);text-align:center}
+@media(max-width:600px){table.t{font-size:14px}.t td,.t th{padding:6px 4px}.hide-s{display:none}}
+</style>
+<main class="band"><div class="wrap">
+  <div class="note" id="sampleNote">Сейчас открыт пример перемещения (выдуманные товары и штрихкоды). Нажмите на штрихкод под названием, чтобы сымитировать скан без сканера.</div>
+  <div class="tools" style="margin-top:12px">
+    <div class="chips" id="chips"></div>
+    <div class="acts">
+      <button id="undoBtn" type="button">Отменить последний скан</button>
+      <button class="pri" id="finBtn" type="button">Завершить приёмку</button>
+    </div>
+  </div>
+  <div class="tw"><table class="t"><thead><tr><th>Товар</th><th class="hide-s">Артикул</th><th class="n">По док.</th><th class="n">Факт</th><th class="n">Откл.</th><th>Статус</th><th class="n hide-s">Изменить</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <div id="extraBox"></div>
+</div></main>
+
+<style>
+.dlg{position:fixed;inset:0;background:rgb(0 0 0/.45);display:none;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto;z-index:20}
+.dlg.on{display:flex}
+.card{background:var(--bg);color:var(--ink);border-radius:16px;padding:24px;max-width:640px;width:100%;border:1px solid var(--line)}
+.card h2{margin:0 0 8px;font-size:26px;line-height:1.1}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin:16px 0}
+.sum div{background:var(--panel);border-radius:10px;padding:10px 12px}
+.sum b{display:block;font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.card ul{padding-left:20px;margin:8px 0;max-height:240px;overflow:auto}
+</style>
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dTitle"><div class="card">
+  <h2 id="dTitle">Итог приёмки</h2>
+  <div id="dBody"></div>
+  <div class="acts" style="margin-top:16px">
+    <button class="pri" id="dlBtn" type="button">Скачать результат (Excel)</button>
+    <button id="copyBtn" type="button">Копировать таблицу</button>
+    <button id="dClose" type="button">Вернуться к сканированию</button>
+  </div>
+  <div class="note" id="dNote" style="margin-top:8px"></div>
+</div></div>
+
+<footer class="band note"><div class="wrap">Файл обрабатывается только в вашем браузере и никуда не отправляется. Прогресс сохраняется в этом браузере, пока вы не нажмёте «Начать заново». Камера в этом окне недоступна: используйте сканер в режиме клавиатуры или вводите код и нажимайте Enter.</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY='priemka-v1';
+const SAMPLE={name:'Пример: перемещение 00ST-000123',sample:true,lines:[
+ ['KR-1021','Крем для лица увлажняющий 50 мл','8809000000011',6],
+ ['KR-1022','Крем для век с пептидами 30 мл','8809000000028',4],
+ ['TN-2010','Тонер для лица с центеллой 150 мл','8809000000035',8],
+ ['SR-3305','Сыворотка с витамином C 30 мл','8809000000042',5],
+ ['MS-4001','Тканевая маска с гиалуроновой кислотой','8809000000059',30],
+ ['PN-5120','Пенка для умывания 120 мл','8809000000066',10],
+ ['SP-6050','Солнцезащитный крем SPF50 50 мл','8809000000073',6],
+ ['LP-7003','Бальзам для губ 10 г','8809000000080',12]
+].map((r,i)=>({id:i,art:r[0],name:r[1],codes:[r[2]],qty:r[3],fact:0}))};
+
+let S=null,filter='all',pending=null,flashId=null;
+
+function fresh(doc){return{doc,extras:{},log:[]}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function load(){try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.doc&&Array.isArray(v.doc.lines))return v}catch(e){}return null}
+
+function seedSample(){
+  S=fresh(JSON.parse(JSON.stringify(SAMPLE)));
+  const L=S.doc.lines;const pre=[[0,6],[1,3],[2,8],[4,30],[5,11]];
+  pre.forEach(([i,n])=>{L[i].fact=n;for(let k=0;k<n;k++)S.log.push({t:Date.now(),code:L[i].codes[0],kind:'line',id:i,d:1})});
+  S.extras['8809000000097']=1;S.log.push({t:Date.now(),code:'8809000000097',kind:'extra',d:1});
+}
+
+function status(l){if(l.fact===0&&l.qty>0)return'none';if(l.fact<l.qty)return'short';if(l.fact>l.qty)return'over';return'ok'}
+const ST={ok:['Совпадает','ok'],short:['Недостача','short'],over:['Излишек','over'],none:['Не начато','none']};
+
+function totals(){
+  let q=0,f=0,c={ok:0,short:0,over:0,none:0};
+  for(const l of S.doc.lines){q+=l.qty;f+=l.fact;c[status(l)]++}
+  const ex=Object.values(S.extras).reduce((a,b)=>a+b,0);
+  return{q,f,c,ex,exN:Object.keys(S.extras).length};
+}
+
+function render(){
+  const T=totals(),lines=S.doc.lines;
+  $('docmeta').textContent=S.doc.name+' · '+lines.length+' строк';
+  $('sampleNote').style.display=S.doc.sample?'':'none';
+  $('readout').innerHTML=(T.f+T.ex)+' <small>из '+T.q+' шт отсканировано</small>';
+  const tot=Math.max(T.q,T.f+T.ex)||1;
+  let okU=0,overU=0;for(const l of lines){okU+=Math.min(l.fact,l.qty);overU+=Math.max(0,l.fact-l.qty)}
+  $('bar').innerHTML=`<i style="width:${okU/tot*100}%;background:var(--green)"></i><i style="width:${(overU+T.ex)/tot*100}%;background:var(--red)"></i>`;
+  $('legend').innerHTML=[['ok','var(--green)','совпадает'],['short','var(--amber)','недостача'],['over','var(--red)','излишек'],['none','var(--line)','не начато']]
+    .map(([k,c,t])=>`<span><span class="dot" style="background:${c}"></span><b>${T.c[k]}</b> ${t}</span>`).join('')+
+    `<span><span class="dot" style="background:var(--red)"></span><b>${T.exN}</b> нет в документе</span>`;
+  const F={all:'Все',diff:'Расхождения',none:'Не начато',ok:'Совпало'};
+  $('chips').innerHTML=Object.entries(F).map(([k,t])=>`<button type="button" data-f="${k}" aria-pressed="${filter===k}">${t}</button>`).join('');
+  let rows=lines.filter(l=>{const s=status(l);return filter==='all'||(filter==='diff'?(s==='short'||s==='over'):s===filter)});
+  if(filter==='all'){const o={over:0,short:1,none:2,ok:3};rows=[...rows].sort((a,b)=>o[status(a)]-o[status(b)]||a.id-b.id)}
+  $('tb').innerHTML=rows.length?rows.map(l=>{const s=status(l),d=l.fact-l.qty;
+    return `<tr class="s-${s}${l.id===flashId?' flash':''}" id="r${l.id}"><td><div>${esc(l.name||'(без названия)')}</div>${l.codes.map(c=>`<button type="button" class="code" data-sim="${esc(c)}" title="Сымитировать скан">${esc(c)}</button>`).join(' ')}</td>
+    <td class="hide-s">${esc(l.art)}</td><td class="n">${l.qty}</td><td class="n"><b>${l.fact}</b></td>
+    <td class="n ${d<0?'d-neg':d>0?'d-pos':''}">${d>0?'+'+d:d}</td><td><span class="st ${ST[s][1]}">${ST[s][0]}</span></td>
+    <td class="n hide-s"><div class="pm"><button type="button" data-pm="-1" data-id="${l.id}" aria-label="Минус 1">−</button><button type="button" data-pm="1" data-id="${l.id}" aria-label="Плюс 1">+</button></div></td></tr>`}).join('')
+    :`<tr><td colspan="7" class="empty">Нет строк в этом фильтре</td></tr>`;
+  const ex=Object.entries(S.extras);
+  $('extraBox').innerHTML=ex.length?`<h3 style="margin:24px 0 8px">Нет в документе (${ex.length})</h3><div class="note">Эти штрихкоды отсканированы, но в файле перемещения их нет: излишек или пересорт.</div>
+    <div class="tw"><table class="t"><thead><tr><th>Штрихкод</th><th class="n">Кол-во</th></tr></thead><tbody>${ex.map(([c,n])=>`<tr class="s-over"><td>${esc(c)}</td><td class="n"><b>${n}</b></td></tr>`).join('')}</tbody></table></div>`:'';
+  $('undoBtn').disabled=!S.log.length;
+}
+
+let actx=null;
+function beep(ok){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1200:220;o.type=ok?'sine':'square';g.gain.value=.08;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+(ok?.08:.35))}catch(e){}if(!ok&&navigator.vibrate)try{navigator.vibrate(200)}catch(e){}}
+
+function say(t,k){const m=$('msg');m.textContent=t;m.className='msg '+k}
+
+function scan(raw){
+  const code=String(raw||'').trim();if(!code)return;
+  const cands=S.doc.lines.filter(l=>l.codes.includes(code));
+  if(cands.length){
+    const l=cands.find(x=>x.fact<x.qty)||cands[cands.length-1];
+    l.fact++;S.log.push({t:Date.now(),code,kind:'line',id:l.id,d:1});flashId=l.id;
+    if(l.fact>l.qty){say('Излишек: '+(l.name||code)+' — '+l.fact+' из '+l.qty,'bad');beep(false)}
+    else{say((l.name||code)+' — '+l.fact+' из '+l.qty,'ok');beep(true)}
+  }else{
+    S.extras[code]=(S.extras[code]||0)+1;S.log.push({t:Date.now(),code,kind:'extra',d:1});flashId=null;
+    say('Нет в документе: '+code,'bad');beep(false);
+  }
+  save();render();
+  const r=flashId!=null&&$('r'+flashId);if(r)r.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+
+function undo(){
+  const e=S.log.pop();if(!e)return;
+  if(e.kind==='line'){const l=S.doc.lines.find(x=>x.id===e.id);if(l)l.fact=Math.max(0,l.fact-e.d);say('Отменено: '+(l?l.name||e.code:e.code),'warn')}
+  else{S.extras[e.code]=(S.extras[e.code]||0)-e.d;if(S.extras[e.code]<=0)delete S.extras[e.code];say('Отменено: '+e.code,'warn')}
+  flashId=null;save();render();
+}
+
+function manual(id,d){
+  const l=S.doc.lines.find(x=>x.id===id);if(!l)return;if(d<0&&l.fact===0)return;
+  l.fact+=d;S.log.push({t:Date.now(),code:l.codes[0]||'',kind:'line',id,d,manual:true});flashId=id;
+  say('Вручную: '+(l.name||l.codes[0])+' — '+l.fact+' из '+l.qty,'warn');save();render();
+}
+
+/* ---- Excel import ---- */
+const KW={code:['штрихкод','штрих-код','штрих код','barcode','ean','шк'],qty:['количество','кол-во','кол.','колич','qty','quantity'],name:['наименование','номенклатура','товар','название','name'],art:['артикул','код товара','sku','article','art']};
+function guess(h,key){h=h.map(x=>String(x??'').toLowerCase().trim());for(const w of KW[key]){const i=h.findIndex(x=>x===w||x.includes(w));if(i>=0)return i}return -1}
+function cellStr(v){if(v==null)return'';if(typeof v==='number')return Number.isInteger(v)?String(v):String(v);return String(v).trim()}
+
+function onFile(f){
+  if(!f)return;
+  if(!window.XLSX){say('Библиотека чтения Excel не загрузилась. Обновите страницу.','bad');return}
+  const rd=new FileReader();
+  rd.onload=()=>{try{
+    const wb=XLSX.read(new Uint8Array(rd.result),{type:'array'});
+    const ws=wb.Sheets[wb.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}).filter(r=>r.some(c=>cellStr(c)!==''));
+    if(!rows.length){say('В файле нет данных','bad');return}
+    let hi=0,best=-1;
+    for(let i=0;i<Math.min(15,rows.length);i++){const n=['code','qty','name','art'].filter(k=>guess(rows[i],k)>=0).length;if(n>best){best=n;hi=i}}
+    pending={fname:f.name,rows,hi};openMap();
+  }catch(e){say('Не удалось прочитать файл: '+e.message,'bad')}};
+  rd.readAsArrayBuffer(f);
+}
+
+function openMap(){
+  const {rows,hi}=pending,h=rows[hi],w=Math.max(...rows.slice(hi,hi+20).map(r=>r.length));
+  const opts=sel=>'<option value="-1">— нет —</option>'+Array.from({length:w},(_,i)=>`<option value="${i}"${i===sel?' selected':''}>${esc(cellStr(h[i])||'Колонка '+(i+1))}</option>`).join('');
+  $('mCode').innerHTML=opts(guess(h,'code'));$('mQty').innerHTML=opts(guess(h,'qty'));
+  $('mName').innerHTML=opts(guess(h,'name'));$('mArt').innerHTML=opts(guess(h,'art'));
+  $('mPrev').innerHTML='<table>'+rows.slice(hi,hi+5).map(r=>'<tr>'+Array.from({length:w},(_,i)=>`<td>${esc(cellStr(r[i]))}</td>`).join('')+'</tr>').join('')+'</table>';
+  $('mErr').textContent='';$('map').classList.add('on');$('map').scrollIntoView({block:'start'});
+}
+
+function applyMap(){
+  const c=+$('mCode').value,q=+$('mQty').value,n=+$('mName').value,a=+$('mArt').value;
+  if(c<0||q<0){$('mErr').textContent='Выберите колонки «Штрихкод» и «Количество».';return}
+  const {rows,hi,fname}=pending,lines=[];let skipped=0;
+  for(const r of rows.slice(hi+1)){
+    const codes=cellStr(r[c]).split(/[;,\s]+/).filter(Boolean);
+    const qty=parseFloat(String(r[q]).replace(',','.'));
+    if(!codes.length||!isFinite(qty)){skipped++;continue}
+    lines.push({id:lines.length,art:a>=0?cellStr(r[a]):'',name:n>=0?cellStr(r[n]):'',codes,qty,fact:0});
+  }
+  if(!lines.length){$('mErr').textContent='Не нашёл ни одной строки со штрихкодом и количеством. Проверьте выбор колонок.';return}
+  S=fresh({name:fname.replace(/\.(xlsx|xls|csv)$/i,''),lines});
+  $('map').classList.remove('on');pending=null;filter='all';flashId=null;save();render();
+  say('Загружено строк: '+lines.length+(skipped?', пропущено без штрихкода/количества: '+skipped:''),'ok');$('scan').focus();
+}
+
+/* ---- result ---- */
+function resultRows(){
+  const head=['Артикул','Наименование','Штрихкод','По документу','Факт','Отклонение','Статус'];
+  const body=S.doc.lines.map(l=>[l.art,l.name,l.codes.join(', '),l.qty,l.fact,l.fact-l.qty,ST[status(l)][0]]);
+  const ex=Object.entries(S.extras).map(([c,n])=>['','',c,0,n,n,'Нет в документе']);
+  return[head,...body,...ex];
+}
+function finish(){
+  const T=totals(),lines=S.doc.lines;
+  const diffs=lines.filter(l=>l.fact!==l.qty);
+  $('dTitle').textContent=diffs.length||T.exN?'Есть расхождения':'Всё совпало';
+  $('dBody').innerHTML=`<div class="sum"><div>По документу<b>${T.q}</b></div><div>Факт<b>${T.f+T.ex}</b></div><div>Строк с расхождением<b>${diffs.length+T.exN}</b></div></div>`+
+    (diffs.length||T.exN?'<ul>'+diffs.map(l=>`<li>${esc(l.name||l.codes[0])}: ${l.fact} из ${l.qty} (${l.fact-l.qty>0?'+':''}${l.fact-l.qty})</li>`).join('')+
+    Object.entries(S.extras).map(([c,n])=>`<li>Нет в документе: ${esc(c)} — ${n} шт</li>`).join('')+'</ul>':'<p>Фактическое количество по всем строкам равно документу.</p>');
+  $('dNote').textContent='';$('dlg').classList.add('on');$('dlBtn').focus();
+}
+
+let dl=null;
+const inClaude=!!(window.claude&&window.claude.use);
+function plainSave(filename,blob){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
+const saver={save:({filename,data})=>{if(dl)return dl.save({filename,data});plainSave(filename,data);return Promise.resolve({status:'saved'})}};
+async function download(){
+  if((inClaude&&!dl)||!window.XLSX){$('dNote').textContent='Скачивание в этом окне недоступно. Нажмите «Копировать таблицу» и вставьте в Excel.';return}
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(resultRows()),'Итог');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Время','Штрихкод','Результат','Изменение'],...S.log.map(e=>[new Date(e.t).toLocaleString('ru-RU'),e.code,e.kind==='extra'?'Нет в документе':(e.manual?'Вручную':'Найден'),e.d])]),'Журнал');
+  const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  const name='Priemka_'+S.doc.name.replace(/[^\p{L}\p{N}_-]+/gu,'_').slice(0,60)+'_'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+'.xlsx';
+  try{await saver.save({filename:name,data:new Blob([buf])});$('dNote').textContent='Файл сохранён: '+name}
+  catch(e){$('dNote').textContent=e&&e.code==='declined'?'Скачивание отменено.':'Не удалось скачать ('+(e&&e.code||'ошибка')+'). Используйте «Копировать таблицу».'}
+}
+async function copy(){
+  const tsv=resultRows().map(r=>r.map(x=>String(x).replace(/\t|\n/g,' ')).join('\t')).join('\n');
+  try{await navigator.clipboard.writeText(tsv);$('dNote').textContent='Таблица скопирована — вставьте её в Excel.'}catch(e){$('dNote').textContent='Браузер не дал скопировать.'}
+}
+
+function template(){
+  if((inClaude&&!dl)||!window.XLSX){say('Скачивание недоступно. Колонки шаблона: Артикул, Наименование, Штрихкод, Количество.','warn');return}
+  const ws=XLSX.utils.aoa_to_sheet([['Артикул','Наименование','Штрихкод','Количество'],...SAMPLE.lines.map(l=>[l.art,l.name,l.codes[0],l.qty])]);
+  ws['!cols']=[{wch:10},{wch:42},{wch:16},{wch:12}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Перемещение');
+  saver.save({filename:'Shablon_peremeshcheniya.xlsx',data:new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})])}).catch(()=>{});
+}
+
+/* ---- events ---- */
+$('scan').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scan(e.target.value);e.target.value=''}});
+$('scanBtn').addEventListener('click',()=>{scan($('scan').value);$('scan').value='';$('scan').focus()});
+$('file').addEventListener('change',e=>{onFile(e.target.files[0]);e.target.value=''});
+$('mGo').addEventListener('click',applyMap);
+$('mCancel').addEventListener('click',()=>{pending=null;$('map').classList.remove('on')});
+$('undoBtn').addEventListener('click',()=>{undo();$('scan').focus()});
+$('finBtn').addEventListener('click',finish);
+$('dClose').addEventListener('click',()=>{$('dlg').classList.remove('on');$('scan').focus()});
+$('dlg').addEventListener('keydown',e=>{if(e.key==='Escape')$('dClose').click()});
+$('dlBtn').addEventListener('click',download);
+$('copyBtn').addEventListener('click',copy);
+$('tplBtn').addEventListener('click',template);
+$('resetBtn').addEventListener('click',()=>{
+  const b=$('resetBtn');
+  if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Точно сбросить?';setTimeout(()=>{b.dataset.c='';b.textContent='Начать заново'},3000);return}
+  b.dataset.c='';b.textContent='Начать заново';
+  S.doc.lines.forEach(l=>l.fact=0);S.extras={};S.log=[];flashId=null;save();render();say('Счёт обнулён, документ тот же','warn');$('scan').focus();
+});
+document.addEventListener('click',e=>{
+  const f=e.target.closest('[data-f]');if(f){filter=f.dataset.f;render();return}
+  const s=e.target.closest('[data-sim]');if(s){scan(s.dataset.sim);return}
+  const p=e.target.closest('[data-pm]');if(p){manual(+p.dataset.id,+p.dataset.pm)}
+});
+
+S=load();if(!S)seedSample();
+render();
+say(S.doc.sample?'Пример готов к работе: сканируйте или нажмите на штрихкод в таблице':'Продолжаем приёмку: '+S.doc.name,'warn');
+$('scan').focus();
+if(window.claude&&window.claude.use)window.claude.use('downloads').then(x=>{dl=x}).catch(()=>{});
+}
+</script>
+</body>
+</html>
