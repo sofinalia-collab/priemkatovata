@@ -149,6 +149,11 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}
 .d-neg{color:#b37d00}.d-pos{color:var(--red)}
 .empty{padding:40px 0;color:var(--mute);text-align:center}
 .pm-m,.ms{display:none}
+.no{display:inline-block;min-width:1.8em;text-indent:0;color:var(--mute);font-weight:600;font-variant-numeric:tabular-nums}
+.t tbody .nm{padding-left:1.8em;text-indent:-1.8em}
+.t tbody .sub{padding-left:1.8em}
+.t tfoot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;padding-top:12px}
+.t tfoot .nm{font-weight:800}
 .d-ok{color:var(--green);font-weight:600}
 @media(max-width:600px){
 table.t{font-size:15px}
@@ -173,7 +178,7 @@ table.t{font-size:15px}
       <button class="pri" id="finBtn" type="button">Завершить приёмку</button>
     </div>
   </div>
-  <div class="tw"><table class="t"><thead><tr><th>Товар</th><th class="hide-s">Артикул</th><th class="n">По док.</th><th class="n">Факт</th><th class="n">Откл.</th><th>Статус</th><th class="n hide-s">Изменить</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <div class="tw"><table class="t"><thead><tr><th>Товар</th><th class="hide-s">Артикул</th><th class="n">По док.</th><th class="n">Факт</th><th class="n">Откл.</th><th>Статус</th><th class="n hide-s">Изменить</th></tr></thead><tbody id="tb"></tbody><tfoot id="tf"></tfoot></table></div>
   <div id="extraBox"></div>
 </div></main>
 
@@ -264,13 +269,15 @@ function render(){
   const F={all:'Все',diff:'Расхождения',none:'Не начато',ok:'Совпало'};
   $('chips').innerHTML=Object.entries(F).map(([k,t])=>`<button type="button" data-f="${k}" aria-pressed="${filter===k}">${t}</button>`).join('');
   let rows=lines.filter(l=>{const s=status(l);return filter==='all'||(filter==='diff'?(s==='short'||s==='over'):s===filter)});
-  if(filter==='all'){const o={over:0,short:1,none:2,ok:3};rows=[...rows].sort((a,b)=>o[status(a)]-o[status(b)]||a.id-b.id)}
   $('tb').innerHTML=rows.length?rows.map(l=>{const s=status(l),d=l.fact-l.qty;
-    return `<tr class="s-${s}${l.id===flashId?' flash':''}" id="r${l.id}"><td><div class="nm">${esc(l.name||'(без названия)')}</div><div class="sub"><div><div class="ms">Док <b>${l.qty}</b> · Факт <b>${l.fact}</b> · <span class="${d<0?'d-neg':d>0?'d-pos':'d-ok'}">${d>0?'+'+d:d===0?'ок':d}</span></div>${l.codes.map(c=>`<button type="button" class="code" data-sim="${esc(c)}" title="Сымитировать скан">${esc(c)}</button>`).join(' ')}</div><div class="pm pm-m"><button type="button" data-pm="-1" data-id="${l.id}" aria-label="Минус 1">−</button><button type="button" data-pm="1" data-id="${l.id}" aria-label="Плюс 1">+</button></div></div></td>
+    return `<tr class="s-${s}${l.id===flashId?' flash':''}" id="r${l.id}"><td><div class="nm"><span class="no">${l.id+1}.</span>${esc(l.name||'(без названия)')}</div><div class="sub"><div><div class="ms">Док <b>${l.qty}</b> · Факт <b>${l.fact}</b> · <span class="${d<0?'d-neg':d>0?'d-pos':'d-ok'}">${d>0?'+'+d:d===0?'ок':d}</span></div>${l.codes.map(c=>`<button type="button" class="code" data-sim="${esc(c)}" title="Сымитировать скан">${esc(c)}</button>`).join(' ')}</div><div class="pm pm-m"><button type="button" data-pm="-1" data-id="${l.id}" aria-label="Минус 1">−</button><button type="button" data-pm="1" data-id="${l.id}" aria-label="Плюс 1">+</button></div></div></td>
     <td class="hide-s">${esc(l.art)}</td><td class="n">${l.qty}</td><td class="n"><b>${l.fact}</b></td>
     <td class="n ${d<0?'d-neg':d>0?'d-pos':''}">${d>0?'+'+d:d}</td><td><span class="st ${ST[s][1]}">${ST[s][0]}</span></td>
     <td class="n hide-s"><div class="pm"><button type="button" data-pm="-1" data-id="${l.id}" aria-label="Минус 1">−</button><button type="button" data-pm="1" data-id="${l.id}" aria-label="Плюс 1">+</button></div></td></tr>`}).join('')
     :`<tr><td colspan="7" class="empty">Нет строк в этом фильтре</td></tr>`;
+  const td=T.f-T.q,tdc=td<0?'d-neg':td>0?'d-pos':'d-ok',tdt=td>0?'+'+td:td===0?'ок':td;
+  $('tf').innerHTML=`<tr class="tot"><td><div class="nm">Итого: ${lines.length} поз.</div><div class="ms">Док <b>${T.q}</b> · Факт <b>${T.f}</b> · <span class="${tdc}">${tdt}</span>${T.ex?` · нет в док.: <b>${T.ex}</b> шт`:''}</div></td>
+    <td class="hide-s"></td><td class="n">${T.q}</td><td class="n">${T.f}</td><td class="n ${tdc}">${tdt}</td><td>${T.ex?`<span class="st over">+${T.ex} нет в док.</span>`:''}</td><td class="hide-s"></td></tr>`;
   const ex=Object.entries(S.extras);
   $('extraBox').innerHTML=ex.length?`<h3 style="margin:24px 0 8px">Нет в документе (${ex.length})</h3><div class="note">Эти штрихкоды отсканированы, но в файле перемещения их нет: излишек или пересорт.</div>
     <div class="tw"><table class="t ex"><thead><tr><th>Штрихкод</th><th class="n">Кол-во</th></tr></thead><tbody>${ex.map(([c,n])=>`<tr class="s-over"><td>${esc(c)}</td><td class="n"><b>${n}</b></td></tr>`).join('')}</tbody></table></div>`:'';
@@ -359,10 +366,11 @@ function applyMap(){
 
 /* ---- result ---- */
 function resultRows(){
-  const head=['Артикул','Наименование','Штрихкод','По документу','Факт','Отклонение','Статус'];
-  const body=S.doc.lines.map(l=>[l.art,l.name,l.codes.join(', '),l.qty,l.fact,l.fact-l.qty,ST[status(l)][0]]);
-  const ex=Object.entries(S.extras).map(([c,n])=>['','',c,0,n,n,'Нет в документе']);
-  return[head,...body,...ex];
+  const head=['№','Артикул','Наименование','Штрихкод','По документу','Факт','Отклонение','Статус'];
+  const body=S.doc.lines.map(l=>[l.id+1,l.art,l.name,l.codes.join(', '),l.qty,l.fact,l.fact-l.qty,ST[status(l)][0]]);
+  const ex=Object.entries(S.extras).map(([c,n])=>['','','',c,0,n,n,'Нет в документе']);
+  const T=totals();
+  return[head,...body,...ex,['','','Итого','',T.q,T.f+T.ex,T.f+T.ex-T.q,'']];
 }
 function finish(){
   const T=totals(),lines=S.doc.lines;
